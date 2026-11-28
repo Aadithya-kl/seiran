@@ -374,6 +374,11 @@ mod tests {
       r"\href{u}{$^{}_{}$}",
       r"\href{u}{$\begin{matrix}\end{matrix}$}",
       r"\href{u}{$\begin{matrix} & \\ & \end{matrix}$}",
+      // 分数の線と上下線は中身の送り幅いっぱいに引くので、送り幅の無い中身では幅 0 で何も描かない
+      r"\href{u}{$\frac{}{}$}",
+      r"\href{u}{$\overline{}$}",
+      r"\href{u}{$\underline{\text{}}$}",
+      r"\href{u}{$\frac{\negthinspace}{\overline{}}$}",
     ];
 
     for source in cases {
@@ -396,15 +401,19 @@ mod tests {
       r"\href{u}{${}^{2}$}",
       r"\href{u}{$x^{}$}",
       r"\href{u}{$\begin{matrix}x\end{matrix}$}",
-      // 見える記号を持つ構造は中身が空でも描く
+      // 中身が空でも記号を描く構造
       r"\href{u}{$\sqrt{}$}",
-      r"\href{u}{$\frac{}{}$}",
       r"\href{u}{$\binom{}{}$}",
       r"\href{u}{$\paren{}$}",
       r"\href{u}{$\hat{}$}",
-      r"\href{u}{$\overline{}$}",
+      r"\href{u}{$\widehat{}$}",
       r"\href{u}{$\begin{matrix}[delimiter=paren]\end{matrix}$}",
       r"\href{u}{$\begin{cases}\end{cases}$}",
+      // 分数の線と上下線は、中身が送り幅を持てば見える線になる
+      r"\href{u}{$\frac{x}{}$}",
+      r"\href{u}{$\frac{}{\sqrt{}}$}",
+      r"\href{u}{$\overline{\quad}$}",
+      r"\href{u}{$\underline{\text{ }}$}",
     ];
 
     for source in cases {
@@ -490,6 +499,7 @@ mod tests {
       r"\hyperref{x}{\\}",
       r"\hyperref{x}{${}^{}$}",
       r"\hyperref{x}{$\begin{matrix}\end{matrix}$}",
+      r"\hyperref{x}{$\frac{}{}$}",
     ] {
       let result = test_support::evaluate_document(source);
 
