@@ -4,7 +4,7 @@
 
 use std::slice;
 
-use crate::document::{HirInline, HirInlineKind, HirMath, HirMathKind, MathDelimiter};
+use crate::document::{HirInline, HirInlineKind, HirMath, HirMathKind, MathDelimiter, MathSpace};
 
 /// 届かない要素が内側の `\color` を含むときのラベル
 const NESTED: &str = "内側の \\color が色を上書きするので、この色は届きません";
@@ -53,9 +53,10 @@ fn reaches(children: &[HirInline], nested: &mut bool) -> bool {
 
 /// 数式の要素列が字か見える記号を 1 つでも描くか
 ///
-/// 見える記号を持つ構造（分数の線・二項係数と伸縮括弧の括弧・根号・アクセント・上下線・場合分けの波括弧・区切り付きの行列の
-/// 括弧）は、中身が空でもその記号を描くので含む扱い。記号を持たない構造（グループ・上付き下付き・区切りの無い行列・字形指定）は
-/// 開いて中身で決める。ソースの空白・明示アキ・空白だけの数式内の文章は字を持たないので含まない扱い。
+/// 中身が空でも記号を描く構造（二項係数と伸縮括弧の括弧・根号の記号・アクセントの記号・場合分けの波括弧・区切り付きの行列の
+/// 括弧）は含む扱い。分数の線と上下線は中身の送り幅いっぱいに引くので、中身が送り幅を持つとき（[`math_has_advance`]）だけ
+/// 含む扱い。記号を持たない構造（グループ・上付き下付き・区切りの無い行列・字形指定）は開いて中身で決める。ソースの空白・
+/// 明示アキ・空白だけの数式内の文章は字を持たないので含まない扱い。
 pub(in crate::frontend::evaluator) fn math_has_content(nodes: &[HirMath]) -> bool {
   return nodes.iter().any(|node| {
     return match &node.kind {
@@ -66,8 +67,44 @@ pub(in crate::frontend::evaluator) fn math_has_content(nodes: &[HirMath]) -> boo
         delimiter: MathDelimiter::None,
         rows,
       } => rows.iter().flatten().any(|cell| return math_has_content(cell)),
+      HirMathKind::Frac { numer, denom } => {
+        math_has_advance(slice::from_ref(numer)) || math_has_advance(slice::from_ref(denom))
+      },
+      HirMathKind::Bar { body, .. } => math_has_advance(slice::from_ref(body)),
       HirMathKind::Space(_) => false,
       HirMathKind::Symbol { .. }
+      | HirMathKind::OperatorName { .. }
+      | HirMathKind::Number(_)
+      | HirMathKind::Unit(_)
+      | HirMathKind::Quantity { .. }
+      | HirMathKind::Binom { .. }
+      | HirMathKind::Sqrt { .. }
+      | HirMathKind::Accent { .. }
+      | HirMathKind::Fenced { .. }
+      | HirMathKind::Matrix { .. }
+      | HirMathKind::Cases { .. } => true,
+    };
+  });
+}
+
+/// 数式の要素列が送り幅を持つか（分数の線・上下線がその幅で見える線になるか）
+///
+/// 字か見える記号を描く要素（[`math_has_content`]）に加え、負でない明示アキと空白だけの数式内の文章も送り幅を持つ
+/// （`$\overline{\quad}$` は空欄の線を描く）。記号を持たない構造は開いて中身で決める。負の明示アキとの打ち消しや、空の
+/// 上付き下付きの後ろのアキは見ない（frontend の字面だけで決める）。
+fn math_has_advance(nodes: &[HirMath]) -> bool {
+  return nodes.iter().any(|node| {
+    return match &node.kind {
+      HirMathKind::Space(space) => *space != MathSpace::NegativeThin,
+      HirMathKind::Prose(text) => !text.is_empty(),
+      HirMathKind::Group(children) | HirMathKind::Styled { children, .. } => math_has_advance(children),
+      HirMathKind::Superscript(inner) | HirMathKind::Subscript(inner) => math_has_advance(slice::from_ref(inner)),
+      HirMathKind::Matrix {
+        delimiter: MathDelimiter::None,
+        rows,
+      } => rows.iter().flatten().any(|cell| return math_has_advance(cell)),
+      HirMathKind::Text(_)
+      | HirMathKind::Symbol { .. }
       | HirMathKind::OperatorName { .. }
       | HirMathKind::Number(_)
       | HirMathKind::Unit(_)
@@ -79,7 +116,7 @@ pub(in crate::frontend::evaluator) fn math_has_content(nodes: &[HirMath]) -> boo
       | HirMathKind::Fenced { .. }
       | HirMathKind::Bar { .. }
       | HirMathKind::Matrix { .. }
-      | HirMathKind::Cases { .. } => true,
+      | HirMathKind::Cases { .. } => math_has_content(slice::from_ref(node)),
     };
   });
 }
@@ -101,6 +138,9 @@ mod tests {
       (r"\color[color=#ff0000]{$^{}$}", EMPTY),
       (r"\color[color=#ff0000]{$\begin{matrix}\end{matrix}$}", EMPTY),
       (r"\color[color=#ff0000]{$\begin{matrix} & \\ & \end{matrix}$}", EMPTY),
+      (r"\color[color=#ff0000]{$\frac{}{}$}", EMPTY),
+      (r"\color[color=#ff0000]{$\overline{}$}", EMPTY),
+      (r"\color[color=#ff0000]{$\underline{\negthinspace}$}", EMPTY),
       (r"\color[color=#ff0000]{\color[color=#0000ff]{x}}", NESTED),
       (r"\color[color=#ff0000]{\color[color=#ff0000]{x}}", NESTED),
       (r"\color[color=#ff0000]{\bold{\color[color=#0000ff]{x}}}", NESTED),
@@ -144,6 +184,9 @@ mod tests {
       r"\color[color=#ff0000]{$\sqrt{}$}",
       r"\color[color=#ff0000]{$\paren{}$}",
       r"\color[color=#ff0000]{$\begin{matrix}[delimiter=paren]\end{matrix}$}",
+      r"\color[color=#ff0000]{$\hat{}$}",
+      r"\color[color=#ff0000]{$\frac{x}{}$}",
+      r"\color[color=#ff0000]{$\overline{\quad}$}",
       r"\color[color=#ff0000]{\code{x}}",
       r"\color[color=#ff0000]{\bold{x}}",
       r"\color[color=#ff0000]{\href{u}{x}}",
